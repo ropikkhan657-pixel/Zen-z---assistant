@@ -47,6 +47,9 @@ nav #openai{background:var(--sun);color:#1c1840;border-radius:22px;margin-top:-2
 #composer .row button{width:48px;height:48px;border-radius:50%;padding:0;flex:none}
 #composer small,summary{color:var(--mut);font-size:.75rem}
 #micstate:empty{display:none}
+.think i{display:inline-block;width:8px;height:8px;margin:0 3px;border-radius:50%;background:var(--brand)}
+.think i,#dots i{animation:hop 1s infinite}.think i:nth-child(2),#dots i:nth-child(2){animation-delay:.15s}.think i:nth-child(3),#dots i:nth-child(3){animation-delay:.3s}
+@keyframes hop{30%{transform:translateY(-6px)}}@media(prefers-reduced-motion:reduce){.think i,#dots i{animation:none}}
 #dots{text-align:center}#dots i{display:inline-block;width:10px;height:10px;margin:4px;border-radius:50%;background:var(--brand)}
 #toast{position:fixed;z-index:9;left:16px;right:16px;bottom:90px;background:#1c1840;color:#fff;padding:12px;border-radius:12px;text-align:center}
 #viewer{position:fixed;inset:0;z-index:8;background:var(--bg);overflow:auto;padding:0 8px 24px}#viewer header{position:sticky;top:0;display:flex;gap:8px;align-items:center;background:var(--bg)}#viewer header b{flex:1;overflow:hidden;white-space:nowrap}#viewer header button{width:auto}#pages canvas{width:100%;margin:6px 0;background:#fff}
@@ -90,6 +93,7 @@ nav #openai{background:var(--sun);color:#1c1840;border-radius:22px;margin-top:-2
 <div id="quiz"></div><h3 id="score"></h3></section>
 <section id="aipage" hidden>
 <div id="aitop"><button id="closeai" aria-label="Close">←</button><h2>Vidyora AI</h2>
+<select id="cls" aria-label="Class"><option value="6">Class 6</option><option value="7">Class 7</option><option value="8">Class 8</option><option value="9">Class 9</option><option value="10" selected>Class 10</option><option value="11">Class 11</option><option value="12">Class 12</option></select>
 <select id="lang" aria-label="Language"><option>English</option><option>Hindi</option><option>Bangla</option><option>Assamese</option><option>Marathi</option><option>Tamil</option><option>Telugu</option><option>Gujarati</option><option>Kannada</option><option>Malayalam</option><option>Punjabi</option><option>Odia</option><option>Urdu</option></select></div>
 <div id="ailog" aria-live="polite"></div>
 <div id="hint"><h3>What do you want to learn today?</h3><button>National flower of India</button><button>Photosynthesis</button><button>25+17</button><p><small>Ask in any language. Answers can be wrong, so check with your book or teacher.</small></p></div>
@@ -351,7 +355,7 @@ function langOf(t) {
   return Object.keys(scripts).find(k => scripts[k].test(t)) || pick;
 }
 // यहाँ अपने Cloudflare Worker का लिंक डालें, जैसे "https://ropik-ai.yourname.workers.dev"
-const AI_URL = "";
+const AI_URL = "https://vidyora-ai.ropikkhan657.workers.dev";
 let past = [], busy = false;
 let deviceId;
 try { deviceId = localStorage.getItem("aiId"); } catch {}
@@ -359,16 +363,25 @@ deviceId ||= Math.random().toString(36).slice(2) + Date.now();
 try { localStorage.setItem("aiId", deviceId); } catch {}
 async function askAI(q) {
   const messages = [...past, { role: "user", content: q }];
-  const r = await fetch(AI_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages, id: deviceId }), signal: AbortSignal.timeout(60000) });
-  if (r.status === 429) return "Today’s question limit is over. Ask again tomorrow.";
+  const r = await fetch(AI_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ messages, id: deviceId, cls: $("cls").value }), signal: AbortSignal.timeout(60000) });
+  if (r.status === 429) {
+    const mins = Math.max(1, Math.ceil(((await r.json()).reset - Date.now()) / 60000));
+    return "आपके आज के फ्री सवाल पूरे हो गए। " + Math.floor(mins / 60) + " घंटे " + mins % 60 + " मिनट बाद फिर पूछें।\n(Free question limit reached.)";
+  }
   if (!r.ok) throw new Error("AI " + r.status);
   const d = await r.json();
   past = [...messages, { role: "assistant", content: d.text }].slice(-4);
-  return d.text + "\n\n(Questions left today: " + d.left + ")";
+  return d.text.replace(/\*\*|^#+ /gm, "") + "\n\n(Questions left today: " + d.left + ")";
 }
 // मुफ़्त तरीका: गणित, टीचर के क्विज़ और Wikipedia से जवाब (कोई API key नहीं)
+const ABOUT_ME = /(who|what) (are|r) (you|u)\b|your name|who (made|created|built) (you|u)\b|(tum|aap)\s?(kaun|kon)\b|(tumhara|tumhe|tumko|aapka|aapko|apka)\b.*\b(naam|banaya)|(तुम|आप) कौन|(तुम्हारा|आपका) नाम|(तुम्हें|तुमको|आपको) किसने|তুমি (কে|কোন)|(তোমার|তোমাৰ) নাম|(তোমাকে|তোমাক) (কে|কোনে)/i;
+const isAboutMe = q => ABOUT_ME.test(q);
 async function freeAnswer(q) {
   const lg = langOf(q);
+  if (isAboutMe(q)) {
+    const hinglish = /\b(tum|aap|tumhara|tumhe|tumko|aapka|aapko|apka)\b/i.test(q);
+    return hinglish ? "Main ROPIK ka study assistant hoon." : { hi: "मैं ROPIK का स्टडी असिस्टेंट हूँ।", bn: "আমি ROPIK-এর স্টাডি অ্যাসিস্ট্যান্ট।", as: "মই ROPIK-ৰ ষ্টাডি এছিষ্টেণ্ট।" }[/^[\x00-\x7F]*$/.test(q) ? "en" : lg] || "I am ROPIK’s study assistant.";
+  }
   const m = q.replace(/[=?\s]/g, "").match(/^(-?\d+(?:\.\d+)?)([-+*/x×÷])(\d+(?:\.\d+)?)$/);
   if (m) {
     const x = +m[1], o = m[2], y = +m[3];
@@ -377,12 +390,30 @@ async function freeAnswer(q) {
   const clean = t => t.toLowerCase().replace(/[?.!,।]/g, " ").split(/\s+/).filter(Boolean);
   const hit = bank.find(x => clean(x.q).join(" ") === clean(q).join(" "));
   if (hit) return hit.o[hit.a];
-  const skip = new Set("what who where when why how is are was were the a an of in on to do does did define explain tell me about please क्या कौन कहाँ कब क्यों कैसे है हैं था थी थे का की के को में से पर बताओ बताइए समझाओ किसे कहते होता होती কি কী কে কোথায় কখন কেন বলো কাকে বলে কোন".split(" "));
+  const skip = new Set("तुम तुम्हारा आप आपका मैं मेरा kya kaun hai hota ka ki ke tum you your can what who where when why how is are was were the a an of in on to do does did define explain tell me about please क्या कौन कहाँ कब क्यों कैसे है हैं था थी थे का की के को में से पर बताओ बताइए समझाओ किसे कहते होता होती কি কী কে কোথায় কখন কেন বলো কাকে বলে কোন".split(" "));
   const topic = clean(q).filter(w => !skip.has(w)).join(" ") || q;
   const url = `https://${lg}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&prop=extracts&exintro=1&explaintext=1&exsentences=4&gsrsearch=${encodeURIComponent(topic)}`;
   const page = Object.values((await (await fetch(url)).json()).query?.pages || {})[0];
-  if (!page?.extract) return "I could not find this. Try just the topic name, or ask your teacher.";
+  const words = clean(topic).filter(w => w.length > 2);
+  const inTitle = words.some(w => page?.title.toLowerCase().includes(w));
+  const inText = words.length > 1 && words.every(w => page?.extract?.toLowerCase().includes(w));
+  if (!page?.extract || !(inTitle || inText)) return "I can’t answer this yet because the AI is not connected. For now, type just a topic name, or ask your teacher.";
   return `${page.title}\n${page.extract}\n(Wikipedia)`;
+}
+// ChatGPT जैसा: जवाब धीरे-धीरे टाइप होता दिखता है
+function typeOut(box, text) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { box.textContent = text; return Promise.resolve(); }
+  const chars = Array.from(text), step = Math.max(2, Math.ceil(chars.length / 160));
+  let n = 0;
+  box.textContent = "";
+  return new Promise(done => {
+    const timer = setInterval(() => {
+      box.append(chars.slice(n, n += step).join(""));
+      const log = $("ailog");
+      if (log.scrollHeight - log.scrollTop - log.clientHeight < 80) log.scrollTop = log.scrollHeight;
+      if (n >= chars.length || !box.isConnected) { clearInterval(timer); done(); }
+    }, 25);
+  });
 }
 async function answer() {
   const q = $("aiq").value.trim();
@@ -390,23 +421,30 @@ async function answer() {
   busy = true; $("reply").disabled = true;
   el("p", q, $("ailog")).className = "me";
   $("aiq").value = "";
-  const out = el("p", "…", $("ailog"));
+  const out = el("p", "", $("ailog"));
+  out.className = "think";
+  out.setAttribute("aria-label", "Thinking");
+  out.innerHTML = "<i></i><i></i><i></i>";
   out.style.whiteSpace = "pre-wrap";
   out.scrollIntoView();
   try {
     let a;
-    if (AI_URL) {
+    if (AI_URL && !isAboutMe(q)) {
       try { a = await askAI(q); }
       catch { a = "The AI could not answer (daily free limit or internet). From Wikipedia:\n\n" + await freeAnswer(q); }
     } else a = await freeAnswer(q);
-    out.textContent = a;
+    out.className = "";
+    out.removeAttribute("aria-label");
+    const typing = typeOut(out, a);
     if (window.speechSynthesis) {
       const say = new SpeechSynthesisUtterance(a.replace(/[*#_`]|\(Questions left.*\)/g, ""));
       say.lang = langOf(a) + "-IN";
       speechSynthesis.cancel();
       speechSynthesis.speak(say);
     }
+    await typing;
   } catch {
+    out.className = "";
     out.textContent = "Could not get an answer. A file preview may block the internet, so open the github.io link in Chrome.";
     $("aiq").value = q;
   } finally { busy = false; $("reply").disabled = false; }
